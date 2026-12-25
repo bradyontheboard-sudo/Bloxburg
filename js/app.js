@@ -248,6 +248,27 @@
   var DISCLAIMER = "Roleplay site for the " + (CFG.serverName || "Roblox-Bloxburg Newport-Mesa USD") +
     " Discord server. All students and records are fictional. Not affiliated with the real Newport-Mesa Unified School District. Don't enter real personal information.";
 
+  function normCode(v) { return String(v || "").trim().toUpperCase().replace(/\s+/g, ""); }
+  // Checks the school code typed at sign-in. Returns an error message, or "" when it's fine.
+  // A District Admin's code opens that school site; staff must use their own school's code.
+  async function codeProblem(profile, raw) {
+    var code = normCode(raw);
+    if (!profile) return "";
+    if (!code) {
+      if (profile.role === "admin") { sessionStorage.removeItem("sis-site"); return ""; }
+      if (profile.role === "pending" || profile.role === "inactive") return "";
+      return "Type your school's code to sign in.";
+    }
+    var school = await DB.schoolForCode(code);
+    if (!school) return "That school code wasn't found. Check it with your principal.";
+    if (profile.role === "admin") { sessionStorage.setItem("sis-site", String(school.id)); return ""; }
+    var mine = profile.school_id;
+    if (profile.role === "student") { var st = byId("students", profile.student_id); mine = st ? st.school_id : null; }
+    if (profile.role === "pending" && !mine) return "";
+    if (String(mine) !== String(school.id)) return "That code is for " + school.name + ", which isn't your school.";
+    return "";
+  }
+
   function renderLogin(mode) {
     mode = mode || "signin";
     var app = $("#app");
@@ -256,15 +277,19 @@
     if (demo) {
       var people = sortBy(S.data.profiles || [], function (p) { return L.roles.indexOf(p.role); }).filter(function (p) { return p.role !== "inactive"; });
       var studentDemo = (S.data.students || [])[0];
-      body = '<h2>Try the demo</h2><p class="muted">This copy isn\'t connected to a database yet, so it runs on sample data saved in your browser. Pick an account to see what each role can do.</p>' +
+      var codes = (S.data.school_codes || []).map(function (c) { return schoolName(c.school_id) + ": " + c.code; }).join(" · ");
+      body = '<h2>Try the demo</h2><p class="muted">This copy isn\'t connected to a database yet, so it runs on sample data saved in your browser. Type a school code, then pick an account.</p>' +
+        '<div class="field"><label>School code</label><input id="demoCode" autocomplete="off" autocapitalize="characters" placeholder="e.g. HAWK01"><div class="hint">Demo codes: ' + esc(codes) + '. District Admins can leave it blank.</div></div>' +
+        '<div class="form-error" id="demoErr" hidden></div>' +
         '<div class="demo-list">' + people.map(function (p) {
           return '<button class="demo-acct" data-demo="' + esc(p.id) + '"><strong>' + esc(p.full_name) + "</strong><span>" + esc(ROLE_LABEL[p.role]) + (p.position ? " · " + esc(p.position) : "") + "</span></button>";
         }).join("") +
         (studentDemo ? '<button class="demo-acct" data-demo-student="' + esc(studentDemo.id) + '"><strong>' + esc(fullName(studentDemo)) + "</strong><span>Student</span></button>" : "") +
         "</div>";
     } else if (mode === "signup") {
-      body = '<h2>Request access</h2><p class="muted">Make an account, then ask a District Admin to approve it.</p>' +
-        '<form id="authForm"><div class="field"><label>Your roleplay name</label><input name="full_name" required></div>' +
+      body = '<h2>Request access</h2><p class="muted">Make an account with your school\'s code, then ask your principal or a District Admin to approve it.</p>' +
+        '<form id="authForm">' + '<div class="field"><label>School code</label><input name="school_code" required autocomplete="off" autocapitalize="characters" placeholder="e.g. HAWK01"><div class="hint">Your principal gives you this code. It puts you in your school.</div></div>' +
+        '<div class="field"><label>Your roleplay name</label><input name="full_name" required></div>' +
         '<div class="field"><label>Discord username</label><input name="discord" required></div>' +
         '<div class="field"><label>Email</label><input name="email" type="email" required autocomplete="email"></div>' +
         '<div class="field"><label>Password (8+ characters)</label><input name="password" type="password" minlength="8" required autocomplete="new-password"></div>' +
@@ -278,7 +303,9 @@
       body = '<h2>Choose a new password</h2><form id="authForm"><div class="field"><label>New password (8+ characters)</label><input name="password" type="password" minlength="8" required autocomplete="new-password"></div>' +
         '<div class="form-error" hidden></div><button class="btn primary full">Save password</button></form>';
     } else {
-      body = '<h2>Staff and student sign in</h2><form id="authForm"><div class="field"><label>Email</label><input name="email" type="email" required autocomplete="email"></div>' +
+      body = '<h2>Staff and student sign in</h2><form id="authForm">' +
+        '<div class="field"><label>School code</label><input name="school_code" autocomplete="off" autocapitalize="characters" placeholder="e.g. HAWK01"><div class="hint">The code for your school. District office staff can leave it blank.</div></div>' +
+        '<div class="field"><label>Email</label><input name="email" type="email" required autocomplete="email"></div>' +
         '<div class="field"><label>Password</label><input name="password" type="password" required autocomplete="current-password"></div>' +
         '<div class="form-error" hidden></div><button class="btn primary full">Sign in</button></form>' +
         '<p class="switch"><a href="#" data-mode="forgot">Forgot password?</a> · <a href="#" data-mode="signup">Request access</a></p>';
@@ -288,13 +315,19 @@
       body + '<p class="disclaimer">' + esc(DISCLAIMER) + "</p></div></div>";
 
     $all("[data-mode]", app).forEach(function (a) { a.onclick = function (e) { e.preventDefault(); renderLogin(a.getAttribute("data-mode")); }; });
-    $all("[data-demo]", app).forEach(function (b) { b.onclick = async function () { await DB.demoSignIn(b.getAttribute("data-demo")); start(); }; });
+    async function demoGo(profile) {
+      var de = $("#demoErr");
+      var msg = await codeProblem(profile, $("#demoCode").value);
+      if (msg) { de.hidden = false; de.textContent = msg; return; }
+      await DB.demoSignIn(profile.id); start();
+    }
+    $all("[data-demo]", app).forEach(function (b) { b.onclick = function () { demoGo(byId("profiles", b.getAttribute("data-demo"))); }; });
     $all("[data-demo-student]", app).forEach(function (b) {
       b.onclick = async function () {
         var sid = Number(b.getAttribute("data-demo-student"));
         var existing = (S.data.profiles || []).filter(function (p) { return p.role === "student" && p.student_id === sid; })[0];
-        if (!existing) existing = await DB.insert("profiles", { id: "student-" + sid, email: "student@example.com", full_name: fullName(byId("students", sid)), discord: "", position: "Student", role: "student", school_id: null, student_id: sid });
-        await DB.demoSignIn(existing.id); start();
+        if (!existing) { existing = await DB.insert("profiles", { id: "student-" + sid, email: "student@example.com", full_name: fullName(byId("students", sid)), discord: "", position: "Student", role: "student", school_id: null, student_id: sid }); S.data.profiles.push(existing); }
+        demoGo(existing);
       };
     });
     var form = $("#authForm", app);
@@ -304,9 +337,19 @@
       var f = form.elements;
       err.hidden = true; btn.disabled = true;
       try {
-        if (mode === "signin") { await DB.signIn(f.email.value.trim(), f.password.value); start(); return; }
+        if (mode === "signin") {
+          await DB.signIn(f.email.value.trim(), f.password.value);
+          var prof = await DB.currentProfile();
+          await load(["schools", "students"]);
+          var problem = await codeProblem(prof, f.school_code.value);
+          if (problem) { await DB.signOut(); throw new Error(problem); }
+          start(); return;
+        }
         if (mode === "signup") {
-          var r = await DB.signUp(f.email.value.trim(), f.password.value, { full_name: f.full_name.value.trim(), discord: f.discord.value.trim() });
+          var code = normCode(f.school_code.value);
+          var found = await DB.schoolForCode(code);
+          if (!found) throw new Error("That school code wasn't found. Check it with your principal.");
+          var r = await DB.signUp(f.email.value.trim(), f.password.value, { full_name: f.full_name.value.trim(), discord: f.discord.value.trim(), school_code: code });
           if (r && r.session) { start(); return; }
           app.querySelector(".login-card").innerHTML = '<div class="brand big">' + LOGO + '<div><div class="brand-name">Check your email</div></div></div><p>We sent a confirmation link to ' + esc(f.email.value) + ". After you confirm, sign in and a District Admin will approve your access.</p>" +
             '<p class="switch"><a href="#" onclick="location.reload();return false;">Back to sign in</a></p>';
@@ -1135,6 +1178,7 @@
   async function pageSchools(main) {
     if (!can.staff()) return noAccess(main);
     await load(["schools", "students", "courses"]);
+    if (is("admin", "site_admin")) await load(["school_codes"]);
     var fields = [{ name: "name", label: "School name", required: true }, { name: "code", label: "Short code", placeholder: "HRHS" },
       { name: "level", label: "Level", type: "select", options: L.schoolLevels }, { name: "grades", label: "Grades served", placeholder: "9th-12th" },
       { name: "principal", label: "Principal" }, { name: "status", label: "Status", type: "select", options: L.schoolStatus }];
@@ -1144,10 +1188,23 @@
         var act = count(S.data.students || [], function (x) { return String(x.school_id) === String(s.id) && x.status === "Active"; });
         var cls = count(S.data.courses || [], function (x) { return String(x.school_id) === String(s.id); });
         return '<section class="card school"><div class="school-top"><div class="avatar">' + esc((s.code || s.name || "?").slice(0, 4)) + '</div><div class="grow"><h2>' + esc(s.name) + '</h2><div class="muted">' + esc(s.level) + " · " + esc(s.grades) + "</div></div>" + badge(s.status) + "</div>" +
-          dl([["Principal", s.principal], ["Active students", String(act)], ["Classes", String(cls)]]) +
-          (can.editSchools() ? '<div class="row-btns"><button class="btn ghost small" data-edit="' + s.id + '">Edit</button></div>' : "") + "</section>";
+          dl([["Principal", s.principal], ["Active students", String(act)], ["Classes", String(cls)]].concat(codeFor(s.id) ? [["School code", '<span class="code">' + esc(codeFor(s.id).code) + "</span>", true]] : [])) +
+          '<div class="row-btns">' + (can.editSchools() ? '<button class="btn ghost small" data-edit="' + s.id + '">Edit</button>' : "") +
+          (codeFor(s.id) ? '<button class="btn ghost small" data-newcode="' + s.id + '">New code</button>' : "") + "</div></section>";
       }).join("") : '<div class="empty">No schools yet.</div>') + "</div>";
-    if ($("#addS")) $("#addS").onclick = function () { openForm({ title: "Add a school", fields: fields, values: { level: "High School", status: "Open" }, onSubmit: async function (v) { await DB.insert("schools", v); toast("School added."); refresh(); } }); };
+    function codeFor(sid) { return (S.data.school_codes || []).filter(function (c) { return String(c.school_id) === String(sid); })[0]; }
+    if (is("admin", "site_admin")) main.querySelector(".page-head p").insertAdjacentHTML("beforeend", " Staff type their school's code when they sign in or request access. Give it only to that school's staff.");
+    $all("[data-newcode]", main).forEach(function (b) {
+      b.onclick = async function () {
+        var c = codeFor(b.getAttribute("data-newcode"));
+        if (!(await confirmBox("Make a new school code?", "The old code stops working right away. Staff who already have accounts keep them, but they'll need the new code to sign in.", "Make new code"))) return;
+        var chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", code = "";
+        var buf = new Uint32Array(6); (window.crypto || window.msCrypto).getRandomValues(buf);
+        for (var i = 0; i < 6; i++) code += chars[buf[i] % chars.length];
+        try { await DB.update("school_codes", c.id, { code: code }); toast("New code: " + code); refresh(); } catch (e) { fail(e); }
+      };
+    });
+    if ($("#addS")) $("#addS").onclick = function () { openForm({ title: "Add a school", intro: "A school code is made for it automatically.", fields: fields, values: { level: "High School", status: "Open" }, onSubmit: async function (v) { await DB.insert("schools", v); toast("School added."); refresh(); } }); };
     $all("[data-edit]", main).forEach(function (b) {
       var s = byId("schools", b.getAttribute("data-edit"));
       b.onclick = function () { openForm({ title: "Edit " + s.name, fields: fields, values: s, onSubmit: async function (v) { await DB.update("schools", s.id, v); toast("Saved."); refresh(); } }); };
@@ -1179,7 +1236,7 @@
       b.onclick = function () {
         openForm({
           title: "Access for " + (p.full_name || p.email),
-          intro: p.id === S.profile.id ? "This is your own account. Be careful not to remove your own admin access." : "",
+          intro: p.id === S.profile.id ? "This is your own account. Be careful not to remove your own admin access." : (p.role === "pending" && p.school_id ? "They signed up with the code for " + schoolName(p.school_id) + "." : ""),
           fields: [
             { name: "full_name", label: "Roleplay name" }, { name: "discord", label: "Discord username" }, { name: "position", label: "Position", placeholder: "Teacher, Registrar, Principal…" },
             { name: "role", label: "Access level", type: "select", options: L.roles.map(function (r) { return { value: r, label: ROLE_LABEL[r] }; }), required: true },
@@ -1210,7 +1267,7 @@
       '<div class="cols two">' +
       '<section class="card"><h2>Enrolling a student</h2><ol class="steps"><li>A family opens an enrollment or transfer ticket in Discord.</li><li>Front office logs it under <b>Enrollment &amp; transfers</b>.</li><li>Press <b>Approve</b>, check the details, and save. The student gets an ID.</li><li>Add classes from the student\'s <b>Schedule &amp; grades</b> tab.</li><li>If the student wants their own login, they request access and a District Admin links it to their record.</li></ol></section>' +
       '<section class="card"><h2>Every session</h2><ol class="steps"><li>Teachers open <b>Attendance</b>, pick their class, and save.</li><li>Teachers enter marks in <b>' + (is("teacher") ? "My classes" : "Gradebook") + "</b>.</li><li>Problems go in as a <b>Discipline</b> referral.</li><li>Student Services tracks support in private cases.</li></ol></section>" +
-      '<section class="card wide"><h2>One school site at a time</h2><p>Every staff login belongs to one school site and only sees that school\'s students, classes and records. The district office (District Admins) can switch between sites with the picker at the top, or view all of them together.</p></section>' +
+      '<section class="card wide"><h2>One school site at a time</h2><p>Every school has its own school code. Staff type it when they sign in or request access, and it puts them in their school. Every staff login belongs to one school site and only sees that school\'s students, classes and records. The district office (District Admins) can switch between sites with the picker at the top, or view all of them together.</p></section>' +
       '<section class="card wide"><h2>Who can see what</h2>' + dl(L.roles.filter(function (r) { return r !== "pending" && r !== "inactive"; }).map(function (r) { return [ROLE_LABEL[r], ROLE_HELP[r]]; })) + "</section>" +
       '<section class="card wide"><h2>Roleplay only</h2><p>' + esc(DISCLAIMER) + "</p><p>Use roleplay names. Never put a real address, phone number, birthday, school or medical information in this site.</p></section></div>";
   }
@@ -1225,7 +1282,7 @@
         await DB.init(); DB._ready = true;
         DB.onRecovery = function () { renderLogin("newpass"); };
       }
-      if (DB.isDemo) await load(["profiles", "students"]);
+      if (DB.isDemo) await load(["profiles", "students", "schools", "school_codes"]);
       S.profile = await DB.currentProfile();
       if (location.hash.indexOf("type=recovery") >= 0) { renderLogin("newpass"); return; }
       if (!S.profile) { renderLogin("signin"); return; }

@@ -3,13 +3,13 @@
 //  - DemoBackend: sample data kept in this browser only (when config is empty).
 (function () {
   var cfg = window.SIS_CONFIG || {};
-  var TABLES = ["schools", "profiles", "students", "contacts", "enrollment_requests",
+  var TABLES = ["schools", "school_codes", "profiles", "students", "contacts", "enrollment_requests",
     "courses", "enrollments", "attendance", "discipline", "cases"];
 
   // ---------------- Demo backend ----------------
   function DemoBackend() {
     this.isDemo = true;
-    this.key = "bloxburg-nmusd-sis-demo-v4";
+    this.key = "bloxburg-nmusd-sis-demo-v5";
     var saved = null;
     try { saved = JSON.parse(localStorage.getItem(this.key)); } catch (e) { saved = null; }
     this.db = saved || window.SIS_DEMO_SEED();
@@ -30,6 +30,12 @@
     if (!id) return null;
     return this.db.profiles.filter(function (p) { return p.id === id; })[0] || null;
   };
+  DemoBackend.prototype.schoolForCode = async function (code) {
+    var c = this.db.school_codes.filter(function (x) { return x.code === code; })[0];
+    if (!c) return null;
+    var sc = this.db.schools.filter(function (x) { return x.id === c.school_id; })[0];
+    return sc ? { id: sc.id, name: sc.name } : null;
+  };
   DemoBackend.prototype.demoSignIn = async function (profileId) {
     sessionStorage.setItem("demo-profile", profileId);
   };
@@ -44,7 +50,12 @@
       var max = rows.reduce(function (m, x) { return typeof x.id === "number" && x.id > m ? x.id : m; }, 0);
       r.id = table === "students" ? Math.max(max, 100000) + 1 : max + 1;
     }
-    rows.push(r); this.save();
+    rows.push(r);
+    if (table === "schools") {
+      var nextId = this.db.school_codes.reduce(function (m, x) { return x.id > m ? x.id : m; }, 0) + 1;
+      this.db.school_codes.push({ id: nextId, school_id: r.id, code: "SCH" + String(r.id).padStart(3, "0") });
+    }
+    this.save();
     return JSON.parse(JSON.stringify(r));
   };
   DemoBackend.prototype.update = async function (table, id, patch) {
@@ -115,6 +126,10 @@
     check(await this.client.auth.updateUser({ password: pw }));
   };
   SupabaseBackend.prototype.signOut = async function () { await this.client.auth.signOut(); };
+  SupabaseBackend.prototype.schoolForCode = async function (code) {
+    var rows = check(await this.client.rpc("school_for_code", { code: code }));
+    return rows && rows[0] ? rows[0] : null;
+  };
   SupabaseBackend.prototype.list = async function (table) {
     var out = [], from = 0, size = 1000;
     for (;;) {

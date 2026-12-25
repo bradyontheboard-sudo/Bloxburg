@@ -75,9 +75,16 @@ Open `index.html`, pick a sample account, and click around. Nothing is shared.
 3. Sign in. You'll see every page.
 
 ### 4. Give staff their logins
-1. Staff open the site and press **Request access**.
-2. You open **Staff & access**, press **Approve**, and pick their role and their school site.
-3. For a student login, pick **Student** and link it to their student record.
+Every school site gets its own **school code** automatically. As a District Admin, open **School sites**
+to see each code (a principal sees their own school's code there too). **New code** replaces a code
+if it gets shared too widely.
+
+1. Give each school's staff that school's code, and nobody else.
+2. Staff open the site, press **Request access** and type the code. It puts their account in that school.
+3. You open **Staff & access**, press **Approve**, and pick their role. Their school is already filled in from the code.
+4. From then on they type the school code, email and password to sign in. District Admins can leave the code
+   blank to see every school, or type a school's code to open that school.
+5. For a student login, pick **Student** and link it to their student record.
 
 ## Good to know
 - Supabase's free email sender only sends a few emails an hour. If lots of staff sign up at once,

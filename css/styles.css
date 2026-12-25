@@ -228,3 +228,6 @@ table.att td { vertical-align: middle; }
 .site select option { color: var(--text); }
 .site-name { font-weight: 700; padding: 6px 12px; border-radius: 8px; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.25); white-space: nowrap; }
 @media (max-width: 900px) { .site select, .site-name { max-width: 150px; font-size: .82rem; overflow: hidden; text-overflow: ellipsis; } .topbar .brand-sub { display: none; } }
+
+/* School codes */
+.code { font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 800; letter-spacing: .12em; background: var(--gold-2); border: 1px dashed #e3be6a; border-radius: 6px; padding: 2px 8px; }

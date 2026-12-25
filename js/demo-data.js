@@ -10,6 +10,10 @@ window.SIS_DEMO_SEED = function () {
       { id: 1, code: "HRHS", name: "Hawk Ridge High School", level: "High School", grades: "9th-12th", principal: "Principal Jack", status: "Open" },
       { id: 2, code: "HVMS", name: "Harbor View Middle School (sample)", level: "Middle School", grades: "6th-8th", principal: "Principal Lane", status: "Open" }
     ],
+    school_codes: [
+      { id: 1, school_id: 1, code: "HAWK01" },
+      { id: 2, school_id: 2, code: "HARB02" }
+    ],
     profiles: [
       { id: "p1", email: "superintendent@example.com", full_name: "Dr. Matthew", discord: "demo_superintendent", position: "Superintendent", role: "admin", school_id: null },
       { id: "p2", email: "hamilton@example.com", full_name: "Mr. Hamilton", discord: "demo_exec_assistant", position: "Executive Assistant to the Superintendent", role: "admin", school_id: null },
