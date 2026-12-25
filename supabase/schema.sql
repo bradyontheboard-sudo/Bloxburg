@@ -274,6 +274,18 @@ drop trigger if exists schools_code on public.schools;
 create trigger schools_code after insert on public.schools
   for each row execute function public.make_school_code();
 
+-- Helper functions are for the security rules only, not for calling from outside.
+alter function public.touch_updated_at() set search_path = public;
+revoke execute on function public.handle_new_user(), public.make_school_code(), public.touch_updated_at() from public, anon, authenticated;
+revoke execute on function public.my_role(), public.my_school(), public.my_student(), public.is_staff(),
+  public.can_see_school(bigint), public.at_school(bigint, text[]), public.student_school(bigint),
+  public.can_see_student(bigint), public.can_edit_student(bigint), public.course_teacher(bigint)
+  from public, anon;
+grant execute on function public.my_role(), public.my_school(), public.my_student(), public.is_staff(),
+  public.can_see_school(bigint), public.at_school(bigint, text[]), public.student_school(bigint),
+  public.can_see_student(bigint), public.can_edit_student(bigint), public.course_teacher(bigint)
+  to authenticated;
+
 -- ---------- Row level security ---------------------------------------
 
 alter table public.schools             enable row level security;
@@ -411,7 +423,7 @@ insert into public.school_codes (school_id) select id from public.schools on con
 --    select s.name, c.code from public.schools s join public.school_codes c on c.school_id = s.id;
 
 -- ---------- Make yourself the first admin ----------------------------
--- 1. Open your site and use "Request access" to make your account.
+-- 1. Open your site and use "Request access" to make your account (leave the school code blank).
 -- 2. Then run the line below in the SQL Editor, with your own email:
 --
 --    update public.profiles set role = 'admin', position = 'Superintendent' where email = 'you@example.com';

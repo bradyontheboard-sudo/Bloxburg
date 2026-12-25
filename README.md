@@ -67,12 +67,12 @@ Open `index.html`, pick a sample account, and click around. Nothing is shared.
    so confirmation and password reset emails link to your site.
 
 ### 3. Make yourself the first admin
-1. Open your site and use **Request access** with your own email. Confirm the email.
+1. Open your site and use **Request access** with your own email. Leave the school code blank (that's for district office staff).
 2. In the Supabase SQL Editor, run (with your email):
    ```sql
    update public.profiles set role = 'admin', position = 'Superintendent' where email = 'you@example.com';
    ```
-3. Sign in. You'll see every page.
+3. Sign in, leaving the school code blank. You'll see every page.
 
 ### 4. Give staff their logins
 Every school site gets its own **school code** automatically. As a District Admin, open **School sites**
@@ -81,6 +81,7 @@ if it gets shared too widely.
 
 1. Give each school's staff that school's code, and nobody else.
 2. Staff open the site, press **Request access** and type the code. It puts their account in that school.
+   District office staff leave the code blank, and you set their school (or make them a District Admin) when you approve them.
 3. You open **Staff & access**, press **Approve**, and pick their role. Their school is already filled in from the code.
 4. From then on they type the school code, email and password to sign in. District Admins can leave the code
    blank to see every school, or type a school's code to open that school.

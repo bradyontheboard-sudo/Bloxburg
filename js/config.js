@@ -8,8 +8,8 @@
 //  safe to put here. NEVER put the "service_role" / "secret" key here.
 // ------------------------------------------------------------------
 window.SIS_CONFIG = {
-  supabaseUrl: "",          // e.g. "https://abcdefgh.supabase.co"
-  supabaseKey: "",          // the anon / publishable key
+  supabaseUrl: "https://kosewrhmcrtporkxwfyz.supabase.co",
+  supabaseKey: "",          // paste the Publishable key (sb_publishable_...) between the quotes
   districtName: "Bloxburg NMUSD",
   serverName: "Roblox-Bloxburg Newport-Mesa USD"
 };

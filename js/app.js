@@ -288,7 +288,7 @@
         "</div>";
     } else if (mode === "signup") {
       body = '<h2>Request access</h2><p class="muted">Make an account with your school\'s code, then ask your principal or a District Admin to approve it.</p>' +
-        '<form id="authForm">' + '<div class="field"><label>School code</label><input name="school_code" required autocomplete="off" autocapitalize="characters" placeholder="e.g. HAWK01"><div class="hint">Your principal gives you this code. It puts you in your school.</div></div>' +
+        '<form id="authForm">' + '<div class="field"><label>School code</label><input name="school_code" autocomplete="off" autocapitalize="characters" placeholder="e.g. HAWK01"><div class="hint">Your principal gives you this code. It puts you in your school. District office staff can leave it blank.</div></div>' +
         '<div class="field"><label>Your roleplay name</label><input name="full_name" required></div>' +
         '<div class="field"><label>Discord username</label><input name="discord" required></div>' +
         '<div class="field"><label>Email</label><input name="email" type="email" required autocomplete="email"></div>' +
@@ -347,8 +347,10 @@
         }
         if (mode === "signup") {
           var code = normCode(f.school_code.value);
-          var found = await DB.schoolForCode(code);
-          if (!found) throw new Error("That school code wasn't found. Check it with your principal.");
+          if (code) {
+            var found = await DB.schoolForCode(code);
+            if (!found) throw new Error("That school code wasn't found. Check it with your principal.");
+          }
           var r = await DB.signUp(f.email.value.trim(), f.password.value, { full_name: f.full_name.value.trim(), discord: f.discord.value.trim(), school_code: code });
           if (r && r.session) { start(); return; }
           app.querySelector(".login-card").innerHTML = '<div class="brand big">' + LOGO + '<div><div class="brand-name">Check your email</div></div></div><p>We sent a confirmation link to ' + esc(f.email.value) + ". After you confirm, sign in and a District Admin will approve your access.</p>" +
