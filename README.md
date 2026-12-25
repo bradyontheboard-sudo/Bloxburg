@@ -53,9 +53,13 @@ Open `index.html`, pick a sample account, and click around. Nothing is shared.
 ### 1. Make the database (Supabase, free)
 1. Make a free account at supabase.com and create a new project (any name, a region near you).
 2. Open **SQL Editor**, paste all of `supabase/schema.sql`, and press **Run**.
-3. Open **Project Settings > API** (or **API Keys**). Copy the **Project URL** and the **anon / publishable** key.
+3. Deploy the Edge Function in `supabase/functions/site-config` with **Verify JWT** turned off. It hands the site
+   the project's public (publishable) key, so you don't have to paste it anywhere.
+4. Put the **Project URL** in `js/config.js` as `supabaseUrl`. You can leave `supabaseKey` empty.
+   (If you'd rather paste the publishable key there yourself, the site uses it and skips the function.)
    Never use the `service_role` / secret key in this site.
-4. Put those two values in `js/config.js`.
+5. Under **Authentication > Sign In / Providers > Email**, turn off **Confirm email**. The free email sender
+   only sends a few emails an hour, and you approve every account by hand anyway.
 
 ### 2. Put the site on GitHub Pages
 1. Make a repository and upload everything in this folder (keep the folders).
@@ -101,3 +105,4 @@ if it gets shared too widely.
 - `js/app.js`: every screen
 - `js/demo-data.js`: sample records for demo mode
 - `supabase/schema.sql`: tables, security rules and Hawk Ridge High School
+- `supabase/functions/site-config/index.ts`: gives the site its public key

@@ -85,13 +85,26 @@
 
   // ---------------- Supabase backend ----------------
   function SupabaseBackend() { this.isDemo = false; this.client = null; this.onRecovery = null; }
-  SupabaseBackend.prototype.init = function () {
+  // The publishable key is public. If config.js leaves it empty, the site asks the
+  // database's own "site-config" function for it, so nobody has to paste it in.
+  async function getKey() {
+    if (cfg.supabaseKey) return cfg.supabaseKey;
+    var res;
+    try { res = await fetch(cfg.supabaseUrl.replace(/\/$/, "") + "/functions/v1/site-config"); }
+    catch (e) { throw new Error("Couldn't reach the database. Check your internet connection and try again."); }
+    var body = null;
+    try { body = await res.json(); } catch (e) { body = null; }
+    if (!res.ok || !body || !body.supabaseKey) throw new Error("The database didn't answer. Wait a minute and reload the page.");
+    return body.supabaseKey;
+  }
+  SupabaseBackend.prototype.init = async function () {
     var self = this;
+    var key = await getKey();
     return new Promise(function (resolve, reject) {
       var s = document.createElement("script");
       s.src = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2";
       s.onload = function () {
-        self.client = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey);
+        self.client = window.supabase.createClient(cfg.supabaseUrl, key);
         self.client.auth.onAuthStateChange(function (event) {
           if (event === "PASSWORD_RECOVERY" && self.onRecovery) self.onRecovery();
         });
@@ -153,6 +166,6 @@
     check(await this.client.from(table).delete().eq("id", id));
   };
 
-  var live = cfg.supabaseUrl && cfg.supabaseKey;
+  var live = !!cfg.supabaseUrl;
   window.SIS_DB = live ? new SupabaseBackend() : new DemoBackend();
 })();
