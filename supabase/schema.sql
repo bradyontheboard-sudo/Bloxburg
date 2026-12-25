@@ -175,12 +175,19 @@ language sql stable security definer set search_path = public as $$
   select coalesce(public.my_role() in ('admin','site_admin','teacher','student_services','front_office','viewer'), false)
 $$;
 
--- District-wide roles see every school. Site admins and teachers see only their own school.
+-- Each school site keeps its own records. District Admins (district office) see every site;
+-- every other staff role sees only the school site on their profile.
 create or replace function public.can_see_school(sid bigint) returns boolean
 language sql stable security definer set search_path = public as $$
   select coalesce(
-    public.my_role() in ('admin','student_services','front_office','viewer')
-    or (public.my_role() in ('site_admin','teacher') and sid = public.my_school()), false)
+    public.my_role() = 'admin'
+    or (public.my_role() in ('site_admin','teacher','student_services','front_office','viewer') and sid = public.my_school()), false)
+$$;
+
+-- Is the signed-in person one of these roles AT this school (or a District Admin)?
+create or replace function public.at_school(sid bigint, roles text[]) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce(public.my_role() = 'admin' or (public.my_role() = any(roles) and sid = public.my_school()), false)
 $$;
 
 create or replace function public.student_school(stu bigint) returns bigint
@@ -199,9 +206,7 @@ $$;
 -- Can change a student's record (demographics, contacts, schedule).
 create or replace function public.can_edit_student(stu bigint) returns boolean
 language sql stable security definer set search_path = public as $$
-  select coalesce(
-    public.my_role() in ('admin','front_office')
-    or (public.my_role() = 'site_admin' and public.student_school(stu) = public.my_school()), false)
+  select public.at_school(public.student_school(stu), array['front_office','site_admin'])
 $$;
 
 create or replace function public.course_teacher(cid bigint) returns uuid
@@ -251,17 +256,19 @@ create policy schools_read  on public.schools for select using (public.is_staff(
 create policy schools_admin on public.schools for all using (public.my_role() = 'admin') with check (public.my_role() = 'admin');
 
 -- Profiles: you see yourself; staff see the staff directory; only district admins change roles.
-create policy profiles_read  on public.profiles for select using (id = auth.uid() or public.is_staff());
+create policy profiles_read  on public.profiles for select
+  using (id = auth.uid() or public.my_role() = 'admin'
+         or (public.is_staff() and (role = 'admin' or school_id = public.my_school())));
 create policy profiles_admin on public.profiles for update using (public.my_role() = 'admin') with check (public.my_role() = 'admin');
 create policy profiles_admin_delete on public.profiles for delete using (public.my_role() = 'admin');
 
 -- Students (demographics)
 create policy students_read on public.students for select using (public.can_see_student(id));
 create policy students_insert on public.students for insert
-  with check (public.my_role() in ('admin','front_office') or (public.my_role() = 'site_admin' and school_id = public.my_school()));
+  with check (public.at_school(school_id, array['front_office','site_admin']));
 create policy students_update on public.students for update
   using (public.can_edit_student(id))
-  with check (public.my_role() in ('admin','front_office') or (public.my_role() = 'site_admin' and school_id = public.my_school()));
+  with check (public.at_school(school_id, array['front_office','site_admin']));
 create policy students_delete on public.students for delete using (public.my_role() = 'admin');
 
 -- Contacts (parents / guardians, roleplay)
@@ -269,22 +276,22 @@ create policy contacts_read on public.contacts for select using (public.can_see_
 create policy contacts_write on public.contacts for all
   using (public.can_edit_student(student_id)) with check (public.can_edit_student(student_id));
 
--- Enrollment and transfer requests
+-- Enrollment and transfer requests (each school site handles its own)
 create policy requests_read on public.enrollment_requests for select
-  using (public.my_role() in ('admin','front_office','student_services','viewer')
-         or (public.my_role() = 'site_admin' and school_id = public.my_school()));
+  using (public.at_school(school_id, array['front_office','site_admin','student_services','viewer']));
 create policy requests_insert on public.enrollment_requests for insert
-  with check (public.my_role() in ('admin','front_office') or (public.my_role() = 'site_admin' and school_id = public.my_school()));
+  with check (public.at_school(school_id, array['front_office','site_admin']));
 create policy requests_update on public.enrollment_requests for update
-  using (public.my_role() in ('admin','front_office') or (public.my_role() = 'site_admin' and school_id = public.my_school()));
+  using (public.at_school(school_id, array['front_office','site_admin']))
+  with check (public.at_school(school_id, array['front_office','site_admin']));
 create policy requests_delete on public.enrollment_requests for delete using (public.my_role() = 'admin');
 
 -- Courses (master schedule)
 create policy courses_read on public.courses for select
   using (public.can_see_school(school_id) or (public.my_role() = 'student' and school_id = public.student_school(public.my_student())));
 create policy courses_write on public.courses for all
-  using (public.my_role() = 'admin' or (public.my_role() = 'site_admin' and school_id = public.my_school()))
-  with check (public.my_role() = 'admin' or (public.my_role() = 'site_admin' and school_id = public.my_school()));
+  using (public.at_school(school_id, array['site_admin']))
+  with check (public.at_school(school_id, array['site_admin']));
 
 -- Schedules and grades. Front office and site admins build schedules;
 -- teachers enter marks for their own classes.
@@ -297,30 +304,25 @@ create policy enrollments_delete on public.enrollments for delete using (public.
 -- Attendance
 create policy attendance_read on public.attendance for select using (public.can_see_student(student_id));
 create policy attendance_insert on public.attendance for insert
-  with check (public.my_role() in ('admin','front_office')
-         or (public.my_role() in ('site_admin','teacher') and public.student_school(student_id) = public.my_school()));
+  with check (public.at_school(public.student_school(student_id), array['front_office','site_admin','teacher']));
 create policy attendance_update on public.attendance for update
-  using (public.my_role() in ('admin','front_office')
-         or (public.my_role() in ('site_admin','teacher') and public.student_school(student_id) = public.my_school()));
+  using (public.at_school(public.student_school(student_id), array['front_office','site_admin','teacher']));
 create policy attendance_delete on public.attendance for delete
-  using (public.my_role() = 'admin' or (public.my_role() = 'site_admin' and public.student_school(student_id) = public.my_school()));
+  using (public.at_school(public.student_school(student_id), array['site_admin']));
 
--- Discipline: district admins and site admins manage; Student Services can read;
--- teachers can write a referral for their school.
+-- Discipline: site admins manage; counselors can read; teachers can write a referral.
 create policy discipline_read on public.discipline for select
-  using (public.my_role() in ('admin','student_services')
-         or (public.my_role() = 'site_admin' and public.student_school(student_id) = public.my_school()));
+  using (public.at_school(public.student_school(student_id), array['site_admin','student_services']));
 create policy discipline_insert on public.discipline for insert
-  with check (public.my_role() = 'admin'
-         or (public.my_role() in ('site_admin','teacher') and public.student_school(student_id) = public.my_school()));
+  with check (public.at_school(public.student_school(student_id), array['site_admin','teacher']));
 create policy discipline_update on public.discipline for update
-  using (public.my_role() = 'admin' or (public.my_role() = 'site_admin' and public.student_school(student_id) = public.my_school()));
+  using (public.at_school(public.student_school(student_id), array['site_admin']));
 create policy discipline_delete on public.discipline for delete using (public.my_role() = 'admin');
 
--- Student Services (counseling) cases: private to district admins and Student Services.
+-- Counseling / Student Services cases: private to that school's counselors and District Admins.
 create policy cases_all on public.cases for all
-  using (public.my_role() in ('admin','student_services'))
-  with check (public.my_role() in ('admin','student_services'));
+  using (public.at_school(public.student_school(student_id), array['student_services']))
+  with check (public.at_school(public.student_school(student_id), array['student_services']));
 
 -- ---------- Starting data -------------------------------------------
 

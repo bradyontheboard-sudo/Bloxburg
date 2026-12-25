@@ -29,16 +29,16 @@
   };
   var ROLE_LABEL = {
     pending: "Waiting for approval", admin: "District Admin", site_admin: "Site Admin (Principal)",
-    teacher: "Teacher", student_services: "Student Services", front_office: "Front Office / Registrar",
+    teacher: "Teacher", student_services: "Counselor / Student Services", front_office: "Front Office / Registrar",
     viewer: "View Only", student: "Student", inactive: "Inactive"
   };
   var ROLE_HELP = {
-    admin: "Everything at every school, plus staff access and district settings.",
+    admin: "District office. Can switch between every school site, manage schools and give staff their access.",
     site_admin: "Everything at their own school: students, enrollment, schedules, attendance, grades, discipline.",
     teacher: "Their own school's students. Takes attendance, enters grades for their classes, writes discipline referrals.",
-    student_services: "Every school's students, plus private Student Services cases. Can read discipline.",
-    front_office: "Every school's students: enrollment and transfers, contacts, schedules, attendance.",
-    viewer: "Can look at student records at every school but can't change anything.",
+    student_services: "Their own school's students, plus private counseling and Student Services cases. Can read discipline.",
+    front_office: "Their own school's enrollment and transfers, demographics, contacts, schedules and attendance.",
+    viewer: "Can look at their own school's student records but can't change anything.",
     student: "Sees only their own schedule, grades, attendance and transcript.",
     pending: "Signed up but can't see anything until a District Admin gives them a role.",
     inactive: "Access turned off."
@@ -106,10 +106,18 @@
   //  Permissions (the database enforces the same rules with row level security)
   // ------------------------------------------------------------------
   function role() { return S.profile ? S.profile.role : "pending"; }
+  // Every account works inside one school site. District Admins can switch sites (or view all).
+  function curSchool() {
+    if (!S.profile) return null;
+    if (S.profile.role === "admin") return S.school || null;
+    if (S.profile.role === "student") { var st = byId("students", S.profile.student_id); return st ? st.school_id : null; }
+    return S.profile.school_id || null;
+  }
+  function defaultSchool() { return curSchool() || ((S.data.schools || [])[0] || {}).id; }
   function is() { var r = role(); return Array.prototype.indexOf.call(arguments, r) >= 0; }
   var can = {
     staff: function () { return is("admin", "site_admin", "teacher", "student_services", "front_office", "viewer"); },
-    allSchools: function () { return is("admin", "student_services", "front_office", "viewer"); },
+    allSchools: function () { return is("admin"); },
     addStudent: function () { return is("admin", "front_office", "site_admin"); },
     editStudent: function () { return is("admin", "front_office", "site_admin"); },
     deleteStudent: function () { return is("admin"); },
@@ -126,10 +134,11 @@
     editSchools: function () { return is("admin"); },
     manageStaff: function () { return is("admin"); }
   };
+  // Is this school inside the current view?
   function schoolScope(schoolId) {
-    if (can.allSchools()) return true;
-    if (is("site_admin", "teacher")) return String(schoolId) === String(S.profile.school_id);
-    return false;
+    if (is("admin")) return !S.school || String(schoolId) === String(S.school);
+    if (is("student")) return false;
+    return S.profile.school_id != null && String(schoolId) === String(S.profile.school_id);
   }
   function visibleStudents() {
     var all = S.data.students || [];
@@ -142,14 +151,14 @@
     return set;
   }
   function visibleCourses() {
-    return (S.data.courses || []).filter(function (c) { return can.allSchools() || schoolScope(c.school_id); });
+    return (S.data.courses || []).filter(function (c) { return schoolScope(c.school_id); });
   }
   function studentOptions() {
     return sortBy(visibleStudents(), function (s) { return (s.last_name + " " + s.first_name).toLowerCase(); })
       .map(function (s) { return { value: s.id, label: s.last_name + ", " + s.first_name + " (" + s.id + ")" }; });
   }
   function schoolOptions() {
-    return (S.data.schools || []).filter(function (s) { return schoolScope(s.id) || is("admin"); })
+    return (S.data.schools || []).filter(function (s) { return schoolScope(s.id); })
       .map(function (s) { return { value: s.id, label: s.name }; });
   }
   function staffName() { return S.profile.full_name || S.profile.email || "Staff"; }
@@ -344,11 +353,16 @@
 
   function renderShell() {
     var p = S.profile;
-    var school = p.school_id ? schoolName(p.school_id) : (is("student") ? "" : "District Office");
+    var school = is("admin") ? "District Office" : schoolName(curSchool());
+    var siteName = curSchool() ? schoolName(curSchool()) : "All school sites";
+    var switcher = is("admin") ? '<select id="siteSwitch" aria-label="School site"><option value="">All school sites</option>' + (S.data.schools || []).map(function (s) {
+      return '<option value="' + s.id + '"' + (String(s.id) === String(S.school || "") ? " selected" : "") + ">" + esc(s.name) + "</option>"; }).join("") + "</select>"
+      : '<span class="site-name">' + esc(siteName) + "</span>";
     $("#app").innerHTML =
       (DB.isDemo ? '<div class="demo-bar">Demo mode: sample data saved only in this browser. <button id="demoSwitch">Switch account</button><button id="demoReset">Reset sample data</button></div>' : "") +
       '<header class="topbar"><button class="icon-btn menu-btn" id="menuBtn" aria-label="Menu">☰</button>' +
       '<a class="brand" href="#/">' + LOGO + '<div><div class="brand-name">' + esc(CFG.districtName || "Bloxburg NMUSD") + '</div><div class="brand-sub">Student Information System</div></div></a>' +
+      '<div class="site">' + switcher + "</div>" +
       (can.staff() ? '<div class="search"><input id="quickFind" placeholder="Find a student by name or ID" autocomplete="off"><div class="search-results" hidden></div></div>' : '<div class="spacer"></div>') +
       '<div class="who"><div class="who-name">' + esc(p.full_name || p.email) + '</div><div class="who-role">' + esc(ROLE_LABEL[p.role]) + (school ? " · " + esc(school) : "") + "</div></div>" +
       '<button class="btn ghost light" id="signOut">Sign out</button></header>' +
@@ -359,6 +373,11 @@
 
     $("#signOut").onclick = async function () { await DB.signOut(); S.profile = null; location.hash = ""; start(); };
     $("#menuBtn").onclick = function () { $("#sidebar").classList.toggle("open"); };
+    if ($("#siteSwitch")) $("#siteSwitch").onchange = function (e) {
+      S.school = e.target.value ? Number(e.target.value) : null;
+      if (S.school) sessionStorage.setItem("sis-site", String(S.school)); else sessionStorage.removeItem("sis-site");
+      renderShell(); route();
+    };
     if (DB.isDemo) {
       $("#demoSwitch").onclick = async function () { await DB.signOut(); S.profile = null; location.hash = ""; start(); };
       $("#demoReset").onclick = async function () {
@@ -457,7 +476,7 @@
     var tiles = [["Active students", active.length, "#/students"], ["Attendance, last 30 days", pct(attOk, att.length), "#/attendance"]];
     var pend = [];
     if (can.viewRequests()) {
-      pend = (S.data.enrollment_requests || []).filter(function (r) { return r.status === "Pending" && (can.allSchools() || schoolScope(r.school_id)); });
+      pend = (S.data.enrollment_requests || []).filter(function (r) { return r.status === "Pending" && schoolScope(r.school_id); });
       tiles.push(["Enrollment requests waiting", pend.length, "#/enrollment"]);
     }
     if (can.viewDiscipline()) tiles.push(["Open discipline", count(S.data.discipline || [], function (d) { return ids[d.student_id] && d.status === "Open"; }), "#/discipline"]);
@@ -478,7 +497,7 @@
     var hour = new Date().getHours();
     var hello = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
 
-    main.innerHTML = pageHead(hello + ", " + (S.profile.full_name || "there"), esc(ROLE_LABEL[role()]) + " · " + fmtDate(today())) +
+    main.innerHTML = pageHead(hello + ", " + (S.profile.full_name || "there"), "<b>" + esc(curSchool() ? schoolName(curSchool()) : "All school sites") + "</b> · " + esc(ROLE_LABEL[role()]) + " · " + fmtDate(today())) +
       '<div class="tiles">' + tiles.map(function (t) { return '<a class="tile" href="' + t[2] + '"><div class="tile-num">' + esc(t[1]) + '</div><div class="tile-label">' + esc(t[0]) + "</div></a>"; }).join("") + "</div>" +
       '<div class="cols">' +
       (myClasses.length ? '<section class="card"><h2>My classes</h2>' + myClasses.map(function (c) {
@@ -526,7 +545,7 @@
       title: isNew ? "Add a student" : "Edit " + fullName(values),
       intro: isNew ? "Roleplay info only. A student ID is assigned when you save." : "",
       fields: STUDENT_FIELDS(),
-      values: Object.assign({ status: "Active", enrollment_type: "New", enroll_date: today(), school_id: S.profile.school_id || ((S.data.schools || [])[0] || {}).id }, values || {}),
+      values: Object.assign({ status: "Active", enrollment_type: "New", enroll_date: today(), school_id: defaultSchool() }, values || {}),
       submitLabel: isNew ? "Add student" : "Save changes",
       onSubmit: async function (v) {
         v.school_id = v.school_id ? Number(v.school_id) : null;
@@ -544,7 +563,7 @@
     main.innerHTML = pageHead("Students", "Search, filter and open any student record you have access to.",
       (can.addStudent() ? '<button class="btn primary" id="addStu">+ Add student</button>' : "") + '<button class="btn ghost" id="exportCsv">Export CSV</button>') +
       '<div class="filters"><input id="fq" placeholder="Name, ID, Roblox or Discord">' +
-      (can.allSchools() ? '<select id="fs"><option value="">All schools</option>' + (S.data.schools || []).map(function (s) { return '<option value="' + s.id + '">' + esc(s.name) + "</option>"; }).join("") + "</select>" : "") +
+      (is("admin") && !S.school ? '<select id="fs"><option value="">All schools</option>' + (S.data.schools || []).map(function (s) { return '<option value="' + s.id + '">' + esc(s.name) + "</option>"; }).join("") + "</select>" : "") +
       '<select id="fg"><option value="">All grades</option>' + L.grades.map(function (g) { return "<option>" + g + "</option>"; }).join("") + "</select>" +
       '<select id="ft"><option value="">All statuses</option>' + L.studentStatus.map(function (g) { return "<option" + (g === "Active" ? " selected" : "") + ">" + g + "</option>"; }).join("") + "</select>" +
       '<span class="muted" id="fcount"></span></div><div id="list"></div>';
@@ -847,7 +866,7 @@
       '<div class="seg" id="seg">' + ["Pending", "Approved", "Denied", "All"].map(function (x) { return '<button data-f="' + x + '"' + (x === filter ? ' class="active"' : "") + ">" + x + "</button>"; }).join("") + '</div><div id="list"></div>';
     function draw() {
       var rows = sortBy((S.data.enrollment_requests || []).filter(function (r) {
-        return (can.allSchools() || schoolScope(r.school_id)) && (filter === "All" || r.status === filter);
+        return schoolScope(r.school_id) && (filter === "All" || r.status === filter);
       }), function (r) { return r.request_date || ""; }).reverse();
       $("#list").innerHTML = table(["Date", "Student", "Type", "Grade", "School", "Previous school", "Ticket", "Status", ""], rows.map(function (r) {
         var acts = "";
@@ -895,7 +914,7 @@
     }
     $all("#seg button").forEach(function (b) { b.onclick = function () { filter = b.getAttribute("data-f"); $all("#seg button").forEach(function (x) { x.classList.toggle("active", x === b); }); draw(); }; });
     if ($("#addR")) $("#addR").onclick = function () {
-      openForm({ title: "New enrollment or transfer request", fields: fields, values: { request_date: today(), request_type: "New", school_id: S.profile.school_id || ((S.data.schools || [])[0] || {}).id },
+      openForm({ title: "New enrollment or transfer request", fields: fields, values: { request_date: today(), request_type: "New", school_id: defaultSchool() },
         onSubmit: async function (v) { v.school_id = Number(v.school_id); v.status = "Pending"; await DB.insert("enrollment_requests", v); toast("Request logged."); refresh(); } });
     };
     draw();
@@ -1041,7 +1060,7 @@
         return "<tr><td>" + esc(c.period) + '</td><td><a href="#/gradebook/' + c.id + '"><strong>' + esc(c.name) + "</strong></a></td><td>" + esc(c.code) + "</td><td>" + esc(schoolName(c.school_id)) + "</td><td>" + esc(c.teacher) + "</td><td>" + esc(c.room) + "</td><td>" + esc(c.term) + "</td><td>" + n +
           '</td><td class="right nowrap">' + (can.editCourses() ? '<button class="link" data-edit="' + c.id + '">Edit</button> <button class="link danger-text" data-del="' + c.id + '">Delete</button>' : "") + "</td></tr>";
       }), "No classes yet.");
-    if ($("#addCo")) $("#addCo").onclick = function () { openForm({ title: "Add a class", fields: fields(), values: { term: "Semester 1", credits: 5, school_id: S.profile.school_id || ((S.data.schools || [])[0] || {}).id }, onSubmit: save(null) }); };
+    if ($("#addCo")) $("#addCo").onclick = function () { openForm({ title: "Add a class", fields: fields(), values: { term: "Semester 1", credits: 5, school_id: defaultSchool() }, onSubmit: save(null) }); };
     $all("[data-edit]", main).forEach(function (b) { var c = byId("courses", b.getAttribute("data-edit")); b.onclick = function () { openForm({ title: "Edit " + c.name, fields: fields(), values: c, onSubmit: save(c) }); }; });
     $all("[data-del]", main).forEach(function (b) {
       b.onclick = async function () {
@@ -1119,8 +1138,8 @@
     var fields = [{ name: "name", label: "School name", required: true }, { name: "code", label: "Short code", placeholder: "HRHS" },
       { name: "level", label: "Level", type: "select", options: L.schoolLevels }, { name: "grades", label: "Grades served", placeholder: "9th-12th" },
       { name: "principal", label: "Principal" }, { name: "status", label: "Status", type: "select", options: L.schoolStatus }];
-    var rows = (S.data.schools || []).filter(function (s) { return schoolScope(s.id) || is("admin"); });
-    main.innerHTML = pageHead("Schools", "Campuses in the district.", can.editSchools() ? '<button class="btn primary" id="addS">+ Add school</button>' : "") +
+    var rows = (S.data.schools || []).filter(function (s) { return is("admin") || schoolScope(s.id); });
+    main.innerHTML = pageHead(is("admin") ? "School sites" : "My school", is("admin") ? "Each campus runs its own records. Use the site picker at the top to work inside one." : "Your school site.", can.editSchools() ? '<button class="btn primary" id="addS">+ Add school</button>' : "") +
       '<div class="school-grid">' + (rows.length ? rows.map(function (s) {
         var act = count(S.data.students || [], function (x) { return String(x.school_id) === String(s.id) && x.status === "Active"; });
         var cls = count(S.data.courses || [], function (x) { return String(x.school_id) === String(s.id); });
@@ -1142,14 +1161,15 @@
     if (!can.staff()) return noAccess(main);
     await load(["schools", "profiles", "students"]);
     var people = sortBy(S.data.profiles || [], function (p) { return (p.role === "pending" ? "0" : "1") + L.roles.indexOf(p.role) + (p.full_name || ""); });
-    if (!can.manageStaff()) people = people.filter(function (p) { return ["pending", "inactive", "student"].indexOf(p.role) < 0; });
+    if (!can.manageStaff()) people = people.filter(function (p) { return ["pending", "inactive", "student"].indexOf(p.role) < 0 && (p.role === "admin" || String(p.school_id) === String(S.profile.school_id)); });
+    else if (S.school) people = people.filter(function (p) { return p.role === "pending" || p.role === "admin" || String(p.school_id) === String(S.school) || (p.role === "student" && byId("students", p.student_id) && String(byId("students", p.student_id).school_id) === String(S.school)); });
     var pend = count(people, function (p) { return p.role === "pending"; });
     main.innerHTML = pageHead(can.manageStaff() ? "Staff & access" : "Staff directory",
       can.manageStaff() ? "Everyone who has signed up. Give each person a role to decide what they can see and change." : "District and school staff.") +
       (can.manageStaff() && pend ? '<div class="notice">' + pend + (pend === 1 ? " person is" : " people are") + " waiting for approval.</div>" : "") +
       table(["Name", "Discord", "Position", "Access", "School", can.manageStaff() ? "Email" : "", ""], people.map(function (p) {
         var linked = p.student_id ? byId("students", p.student_id) : null;
-        return "<tr" + (p.role === "pending" ? ' class="highlight"' : "") + "><td><strong>" + esc(p.full_name || "(no name)") + "</strong></td><td>" + esc(p.discord) + "</td><td>" + esc(p.position) + (linked ? '<div class="muted small">Linked to ' + esc(fullName(linked)) + "</div>" : "") + "</td><td>" + badge(ROLE_LABEL[p.role]) + "</td><td>" + esc(p.school_id ? schoolName(p.school_id) : (["student", "pending", "inactive"].indexOf(p.role) >= 0 ? "" : "District")) +
+        return "<tr" + (p.role === "pending" ? ' class="highlight"' : "") + "><td><strong>" + esc(p.full_name || "(no name)") + "</strong></td><td>" + esc(p.discord) + "</td><td>" + esc(p.position) + (linked ? '<div class="muted small">Linked to ' + esc(fullName(linked)) + "</div>" : "") + "</td><td>" + badge(ROLE_LABEL[p.role]) + "</td><td>" + esc(p.school_id ? schoolName(p.school_id) : (p.role === "admin" ? "District office" : "")) +
           "</td><td>" + (can.manageStaff() ? esc(p.email) : "") + '</td><td class="right">' + (can.manageStaff() ? '<button class="link" data-edit="' + esc(p.id) + '">' + (p.role === "pending" ? "Approve" : "Edit access") + "</button>" : "") + "</td></tr>";
       }), "No one has signed up yet.") +
       (can.manageStaff() ? '<section class="card"><h2>What each role can do</h2>' + dl(L.roles.map(function (r) { return [ROLE_LABEL[r], ROLE_HELP[r]]; })) + "</section>" : "");
@@ -1163,13 +1183,14 @@
           fields: [
             { name: "full_name", label: "Roleplay name" }, { name: "discord", label: "Discord username" }, { name: "position", label: "Position", placeholder: "Teacher, Registrar, Principal…" },
             { name: "role", label: "Access level", type: "select", options: L.roles.map(function (r) { return { value: r, label: ROLE_LABEL[r] }; }), required: true },
-            { name: "school_id", label: "School (for site admins and teachers)", type: "select", blank: "District-wide", options: (S.data.schools || []).map(function (s) { return { value: s.id, label: s.name }; }) },
+            { name: "school_id", label: "School site", type: "select", blank: "District office (admins only)", options: (S.data.schools || []).map(function (s) { return { value: s.id, label: s.name }; }) },
             { name: "student_id", label: "Linked student record (student logins)", type: "select", blank: "None", options: studentOptions() }],
           values: p, submitLabel: p.role === "pending" ? "Approve" : "Save",
           onSubmit: async function (v) {
             v.school_id = v.school_id ? Number(v.school_id) : null;
             v.student_id = v.student_id ? Number(v.student_id) : null;
-            if ((v.role === "site_admin" || v.role === "teacher") && !v.school_id) throw new Error("Pick a school for site admins and teachers.");
+            if (["site_admin", "teacher", "student_services", "front_office", "viewer"].indexOf(v.role) >= 0 && !v.school_id) throw new Error("Pick the school site this person works at.");
+            if (v.role === "admin") v.school_id = null;
             if (v.role === "student" && !v.student_id) throw new Error("Link a student record for student logins.");
             await DB.update("profiles", p.id, v);
             toast("Access saved.");
@@ -1189,6 +1210,7 @@
       '<div class="cols two">' +
       '<section class="card"><h2>Enrolling a student</h2><ol class="steps"><li>A family opens an enrollment or transfer ticket in Discord.</li><li>Front office logs it under <b>Enrollment &amp; transfers</b>.</li><li>Press <b>Approve</b>, check the details, and save. The student gets an ID.</li><li>Add classes from the student\'s <b>Schedule &amp; grades</b> tab.</li><li>If the student wants their own login, they request access and a District Admin links it to their record.</li></ol></section>' +
       '<section class="card"><h2>Every session</h2><ol class="steps"><li>Teachers open <b>Attendance</b>, pick their class, and save.</li><li>Teachers enter marks in <b>' + (is("teacher") ? "My classes" : "Gradebook") + "</b>.</li><li>Problems go in as a <b>Discipline</b> referral.</li><li>Student Services tracks support in private cases.</li></ol></section>" +
+      '<section class="card wide"><h2>One school site at a time</h2><p>Every staff login belongs to one school site and only sees that school\'s students, classes and records. The district office (District Admins) can switch between sites with the picker at the top, or view all of them together.</p></section>' +
       '<section class="card wide"><h2>Who can see what</h2>' + dl(L.roles.filter(function (r) { return r !== "pending" && r !== "inactive"; }).map(function (r) { return [ROLE_LABEL[r], ROLE_HELP[r]]; })) + "</section>" +
       '<section class="card wide"><h2>Roleplay only</h2><p>' + esc(DISCLAIMER) + "</p><p>Use roleplay names. Never put a real address, phone number, birthday, school or medical information in this site.</p></section></div>";
   }
@@ -1214,7 +1236,9 @@
         $("#so").onclick = async function () { await DB.signOut(); start(); };
         return;
       }
-      await load(["schools"]);
+      await load(["schools", "students"]);
+      S.school = null;
+      if (S.profile.role === "admin") { var saved = sessionStorage.getItem("sis-site"); if (saved && byId("schools", saved)) S.school = Number(saved); }
       renderShell();
       route();
     } catch (e) {

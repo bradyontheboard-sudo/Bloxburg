@@ -221,3 +221,10 @@ table.att td { vertical-align: middle; }
   body { background: #fff; } main { padding: 0; } .card { box-shadow: none; border: 0; }
   .layout { display: block; }
 }
+
+/* School site picker / label in the top bar */
+.site { display: flex; align-items: center; }
+.site select { width: auto; max-width: 260px; background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.3); color: #fff; font-weight: 700; }
+.site select option { color: var(--text); }
+.site-name { font-weight: 700; padding: 6px 12px; border-radius: 8px; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.25); white-space: nowrap; }
+@media (max-width: 900px) { .site select, .site-name { max-width: 150px; font-size: .82rem; overflow: hidden; text-overflow: ellipsis; } .topbar .brand-sub { display: none; } }

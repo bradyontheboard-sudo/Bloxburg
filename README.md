@@ -27,18 +27,21 @@ Modeled on what a district SIS does, scaled to a roleplay server:
 
 ## Who can see what
 
+Every school site keeps its own records. Each staff login belongs to one school site and only sees
+that school's students, classes and records. The district office (District Admins) can switch between
+sites with the picker in the top bar, or view all of them together.
 The database enforces these rules (row level security), so hiding a button isn't the only protection.
 
 | Role | Access |
 |---|---|
-| District Admin | Everything at every school, staff access, schools |
-| Site Admin (Principal) | Everything at their own school, including discipline |
+| District Admin | District office: every school site, school setup, staff access |
+| Site Admin (Principal) | Everything at their own school, including discipline and the master schedule |
 | Teacher | Their school's students; attendance; grades for the classes assigned to them; discipline referrals |
-| Student Services | Every school's students, private cases, can read discipline |
-| Front Office / Registrar | Enrollment and transfers, demographics, contacts, schedules, attendance |
-| View Only | Can look at student records but can't change anything |
+| Counselor / Student Services | Their school's students, private counseling cases, can read discipline |
+| Front Office / Registrar | Their school's enrollment and transfers, demographics, contacts, schedules, attendance |
+| View Only | Can look at their school's student records but can't change anything |
 | Student | Only their own record |
-| Waiting for approval | Nothing until a District Admin gives them a role |
+| Waiting for approval | Nothing until a District Admin gives them a role and a school site |
 
 ## Try it first (demo mode)
 
@@ -73,7 +76,7 @@ Open `index.html`, pick a sample account, and click around. Nothing is shared.
 
 ### 4. Give staff their logins
 1. Staff open the site and press **Request access**.
-2. You open **Staff & access**, press **Approve**, and pick their role (and school for principals and teachers).
+2. You open **Staff & access**, press **Approve**, and pick their role and their school site.
 3. For a student login, pick **Student** and link it to their student record.
 
 ## Good to know

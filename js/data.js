@@ -9,7 +9,7 @@
   // ---------------- Demo backend ----------------
   function DemoBackend() {
     this.isDemo = true;
-    this.key = "bloxburg-nmusd-sis-demo-v3";
+    this.key = "bloxburg-nmusd-sis-demo-v4";
     var saved = null;
     try { saved = JSON.parse(localStorage.getItem(this.key)); } catch (e) { saved = null; }
     this.db = saved || window.SIS_DEMO_SEED();
