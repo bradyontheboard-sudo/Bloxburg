@@ -1,0 +1,92 @@
+# Bloxburg NMUSD Student Information System (roleplay)
+
+A student information system for the **Roblox-Bloxburg Newport-Mesa USD** Discord roleplay server.
+It runs as a free website on GitHub Pages, with logins and records stored in a free Supabase database.
+
+> Roleplay only. All students and records are fictional. Not affiliated with the real
+> Newport-Mesa Unified School District. Don't enter real personal information.
+
+## What it does
+
+Modeled on what a district SIS does, scaled to a roleplay server:
+
+| Area | What staff can do |
+|---|---|
+| Dashboard | Active students, attendance rate, waiting enrollments, open discipline and cases, students by grade and school |
+| Students | Search, filter, add, edit, export to CSV, quick search in the top bar |
+| Student record | Demographics, contacts (roleplay parents and guardians), schedule and grades, attendance, discipline, Student Services cases, printable transcript with GPA and credits |
+| Enrollment & transfers | Log each Discord ticket, then Approve to create the student and assign an ID |
+| Attendance | Take attendance for a class or a whole school in one screen; history per student |
+| Gradebook | Enter marks and comments for a class roster |
+| Master schedule | Classes by school, period, room, term, teacher and credits |
+| Discipline | Referrals, actions and status |
+| Student Services | Private counseling, SART, SST, 504 and IEP cases |
+| Schools | Campuses, principal, counts |
+| Staff & access | Approve new sign-ups and set each person's role and school |
+| Student portal | Students see only their own schedule, grades, attendance and transcript |
+
+## Who can see what
+
+The database enforces these rules (row level security), so hiding a button isn't the only protection.
+
+| Role | Access |
+|---|---|
+| District Admin | Everything at every school, staff access, schools |
+| Site Admin (Principal) | Everything at their own school, including discipline |
+| Teacher | Their school's students; attendance; grades for the classes assigned to them; discipline referrals |
+| Student Services | Every school's students, private cases, can read discipline |
+| Front Office / Registrar | Enrollment and transfers, demographics, contacts, schedules, attendance |
+| View Only | Can look at student records but can't change anything |
+| Student | Only their own record |
+| Waiting for approval | Nothing until a District Admin gives them a role |
+
+## Try it first (demo mode)
+
+With `js/config.js` left empty, the site runs on sample data saved in your own browser.
+Open `index.html`, pick a sample account, and click around. Nothing is shared.
+
+## Go live
+
+### 1. Make the database (Supabase, free)
+1. Make a free account at supabase.com and create a new project (any name, a region near you).
+2. Open **SQL Editor**, paste all of `supabase/schema.sql`, and press **Run**.
+3. Open **Project Settings > API** (or **API Keys**). Copy the **Project URL** and the **anon / publishable** key.
+   Never use the `service_role` / secret key in this site.
+4. Put those two values in `js/config.js`.
+
+### 2. Put the site on GitHub Pages
+1. Make a repository and upload everything in this folder (keep the folders).
+2. In the repository's **Settings > Pages**, publish from the `main` branch, root folder.
+   GitHub's free plan only publishes from public repositories. That's fine: the code is public,
+   but every record lives in Supabase behind logins.
+3. Your site will be at `https://YOUR-NAME.github.io/REPO-NAME/`.
+4. Back in Supabase, open **Authentication > URL Configuration** and set **Site URL** to that address,
+   so confirmation and password reset emails link to your site.
+
+### 3. Make yourself the first admin
+1. Open your site and use **Request access** with your own email. Confirm the email.
+2. In the Supabase SQL Editor, run (with your email):
+   ```sql
+   update public.profiles set role = 'admin', position = 'Superintendent' where email = 'you@example.com';
+   ```
+3. Sign in. You'll see every page.
+
+### 4. Give staff their logins
+1. Staff open the site and press **Request access**.
+2. You open **Staff & access**, press **Approve**, and pick their role (and school for principals and teachers).
+3. For a student login, pick **Student** and link it to their student record.
+
+## Good to know
+- Supabase's free email sender only sends a few emails an hour. If lots of staff sign up at once,
+  you can turn off **Confirm email** under **Authentication > Providers > Email**, since you approve everyone by hand anyway.
+- Free Supabase projects pause after about a week with no visits. Opening the Supabase dashboard wakes it up.
+- To add a school, use the **Schools** page. To change the district name on the site, edit `districtName` in `js/config.js`.
+
+## Files
+- `index.html`: the page
+- `css/styles.css`: the look
+- `js/config.js`: your Supabase settings
+- `js/data.js`: talks to Supabase (or the demo data)
+- `js/app.js`: every screen
+- `js/demo-data.js`: sample records for demo mode
+- `supabase/schema.sql`: tables, security rules and Hawk Ridge High School
