@@ -166,6 +166,9 @@
     check(await this.client.from(table).delete().eq("id", id));
   };
 
-  var live = !!cfg.supabaseUrl;
+  // Adding ?demo=1 to the address opens the sample-data demo (kept only in that browser),
+  // for training videos and practice. It never touches the real database.
+  var forceDemo = /[?&]demo=1(&|$)/.test(location.search);
+  var live = !!cfg.supabaseUrl && !forceDemo;
   window.SIS_DB = live ? new SupabaseBackend() : new DemoBackend();
 })();
