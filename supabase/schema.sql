@@ -1,7 +1,8 @@
 -- =====================================================================
 --  Bloxburg NMUSD Student Information System (roleplay)
 --  Database setup for Supabase. Paste this whole file into the
---  Supabase SQL Editor and press Run. Safe to run once on a new project.
+--  Supabase SQL Editor and press Run. Safe to run again after an update:
+--  it keeps your records and replaces the security rules.
 --
 --  All records here are ROLEPLAY ONLY. No real student information.
 -- =====================================================================
@@ -252,74 +253,104 @@ alter table public.discipline          enable row level security;
 alter table public.cases               enable row level security;
 
 -- Schools: everyone signed in and approved can read; district admins edit.
+drop policy if exists schools_read on public.schools;
 create policy schools_read  on public.schools for select using (public.is_staff() or public.my_role() = 'student');
+drop policy if exists schools_admin on public.schools;
 create policy schools_admin on public.schools for all using (public.my_role() = 'admin') with check (public.my_role() = 'admin');
 
 -- Profiles: you see yourself; staff see the staff directory; only district admins change roles.
+drop policy if exists profiles_read on public.profiles;
 create policy profiles_read  on public.profiles for select
   using (id = auth.uid() or public.my_role() = 'admin'
          or (public.is_staff() and (role = 'admin' or school_id = public.my_school())));
+drop policy if exists profiles_admin on public.profiles;
 create policy profiles_admin on public.profiles for update using (public.my_role() = 'admin') with check (public.my_role() = 'admin');
+drop policy if exists profiles_admin_delete on public.profiles;
 create policy profiles_admin_delete on public.profiles for delete using (public.my_role() = 'admin');
 
 -- Students (demographics)
+drop policy if exists students_read on public.students;
 create policy students_read on public.students for select using (public.can_see_student(id));
+drop policy if exists students_insert on public.students;
 create policy students_insert on public.students for insert
   with check (public.at_school(school_id, array['front_office','site_admin']));
+drop policy if exists students_update on public.students;
 create policy students_update on public.students for update
   using (public.can_edit_student(id))
   with check (public.at_school(school_id, array['front_office','site_admin']));
+drop policy if exists students_delete on public.students;
 create policy students_delete on public.students for delete using (public.my_role() = 'admin');
 
 -- Contacts (parents / guardians, roleplay)
+drop policy if exists contacts_read on public.contacts;
 create policy contacts_read on public.contacts for select using (public.can_see_student(student_id));
+drop policy if exists contacts_write on public.contacts;
 create policy contacts_write on public.contacts for all
   using (public.can_edit_student(student_id)) with check (public.can_edit_student(student_id));
 
 -- Enrollment and transfer requests (each school site handles its own)
+drop policy if exists requests_read on public.enrollment_requests;
 create policy requests_read on public.enrollment_requests for select
   using (public.at_school(school_id, array['front_office','site_admin','student_services','viewer']));
+drop policy if exists requests_insert on public.enrollment_requests;
 create policy requests_insert on public.enrollment_requests for insert
   with check (public.at_school(school_id, array['front_office','site_admin']));
+drop policy if exists requests_update on public.enrollment_requests;
 create policy requests_update on public.enrollment_requests for update
   using (public.at_school(school_id, array['front_office','site_admin']))
   with check (public.at_school(school_id, array['front_office','site_admin']));
+drop policy if exists requests_delete on public.enrollment_requests;
 create policy requests_delete on public.enrollment_requests for delete using (public.my_role() = 'admin');
 
 -- Courses (master schedule)
+drop policy if exists courses_read on public.courses;
 create policy courses_read on public.courses for select
   using (public.can_see_school(school_id) or (public.my_role() = 'student' and school_id = public.student_school(public.my_student())));
+drop policy if exists courses_write on public.courses;
 create policy courses_write on public.courses for all
   using (public.at_school(school_id, array['site_admin']))
   with check (public.at_school(school_id, array['site_admin']));
 
 -- Schedules and grades. Front office and site admins build schedules;
 -- teachers enter marks for their own classes.
+drop policy if exists enrollments_read on public.enrollments;
 create policy enrollments_read on public.enrollments for select using (public.can_see_student(student_id));
+drop policy if exists enrollments_insert on public.enrollments;
 create policy enrollments_insert on public.enrollments for insert with check (public.can_edit_student(student_id));
+drop policy if exists enrollments_update on public.enrollments;
 create policy enrollments_update on public.enrollments for update
   using (public.can_edit_student(student_id) or (public.my_role() = 'teacher' and public.course_teacher(course_id) = auth.uid()));
+drop policy if exists enrollments_delete on public.enrollments;
 create policy enrollments_delete on public.enrollments for delete using (public.can_edit_student(student_id));
 
 -- Attendance
+drop policy if exists attendance_read on public.attendance;
 create policy attendance_read on public.attendance for select using (public.can_see_student(student_id));
+drop policy if exists attendance_insert on public.attendance;
 create policy attendance_insert on public.attendance for insert
   with check (public.at_school(public.student_school(student_id), array['front_office','site_admin','teacher']));
+drop policy if exists attendance_update on public.attendance;
 create policy attendance_update on public.attendance for update
   using (public.at_school(public.student_school(student_id), array['front_office','site_admin','teacher']));
+drop policy if exists attendance_delete on public.attendance;
 create policy attendance_delete on public.attendance for delete
   using (public.at_school(public.student_school(student_id), array['site_admin']));
 
 -- Discipline: site admins manage; counselors can read; teachers can write a referral.
+drop policy if exists discipline_read on public.discipline;
 create policy discipline_read on public.discipline for select
   using (public.at_school(public.student_school(student_id), array['site_admin','student_services']));
+drop policy if exists discipline_insert on public.discipline;
 create policy discipline_insert on public.discipline for insert
   with check (public.at_school(public.student_school(student_id), array['site_admin','teacher']));
+drop policy if exists discipline_update on public.discipline;
 create policy discipline_update on public.discipline for update
   using (public.at_school(public.student_school(student_id), array['site_admin']));
+drop policy if exists discipline_delete on public.discipline;
 create policy discipline_delete on public.discipline for delete using (public.my_role() = 'admin');
 
 -- Counseling / Student Services cases: private to that school's counselors and District Admins.
+drop policy if exists cases_all on public.cases;
 create policy cases_all on public.cases for all
   using (public.at_school(public.student_school(student_id), array['student_services']))
   with check (public.at_school(public.student_school(student_id), array['student_services']));
